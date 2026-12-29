@@ -1,0 +1,62 @@
+<!--
+  One robot finger: a fixed base plus three segments (phalanges).
+  Units: meters, kilograms, seconds. Angles in degrees (see <compiler>).
+
+  Key idea: a <body> nested inside another <body> is attached to it.
+  So the nesting below IS the finger's chain:
+      base -> proximal -> middle -> distal (fingertip)
+-->
+<mujoco model="one_finger">
+  <!-- Write angles in degrees in this file; MuJoCo converts them internally. -->
+  <compiler angle="degree"/>
+
+  <!-- Physics settings: gravity points down (-z); simulate in 2 ms steps. -->
+  <option gravity="0 0 -9.81" timestep="0.002"/>
+
+  <!-- Defaults: settings shared by every joint/geom unless overridden. -->
+  <default>
+    <!-- All knuckles bend around the y axis, like a real finger curling.
+         damping = friction-like resistance so the finger doesn't wobble forever. -->
+    <joint type="hinge" axis="0 1 0" damping="0.05"/>
+    <!-- Segments are capsules (cylinders with round ends), 8 mm radius. -->
+    <geom type="capsule" size="0.008" rgba="0.85 0.6 0.4 1"/>
+  </default>
+
+  <worldbody>
+    <light pos="0 0 1" dir="0 0 -1"/>
+    <geom name="floor" type="plane" size="0.3 0.3 0.01" rgba="0.9 0.9 0.9 1"/>
+
+    <!-- The base has no joint, so it is welded to the world (it can't move). -->
+    <body name="base" pos="0 0 0.02">
+      <geom type="box" size="0.02 0.02 0.02" rgba="0.3 0.3 0.3 1"/>
+
+      <!-- Segment 1: starts on top of the base (z = 0.02 above base center). -->
+      <body name="proximal" pos="0 0 0.02">
+        <joint name="knuckle1" range="-10 90"/>
+        <!-- fromto = start point and end point of the capsule: 5 cm long. -->
+        <geom fromto="0 0 0  0 0 0.05"/>
+
+        <!-- Segment 2: attached at the END of segment 1 (z = 0.05). -->
+        <body name="middle" pos="0 0 0.05">
+          <joint name="knuckle2" range="0 100"/>
+          <geom fromto="0 0 0  0 0 0.035"/>
+
+          <!-- Segment 3 (fingertip): attached at the end of segment 2. -->
+          <body name="distal" pos="0 0 0.035">
+            <joint name="knuckle3" range="0 90"/>
+            <geom fromto="0 0 0  0 0 0.025" rgba="0.95 0.4 0.3 1"/>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+
+  <!-- Motors. A "position" actuator works like a servo: you give it a target
+       angle and it pushes the joint toward it (kp = how strongly).
+       inheritrange="1" = allowed targets are the same as the joint's range. -->
+  <actuator>
+    <position name="motor1" joint="knuckle1" kp="0.5" inheritrange="1"/>
+    <position name="motor2" joint="knuckle2" kp="0.3" inheritrange="1"/>
+    <position name="motor3" joint="knuckle3" kp="0.2" inheritrange="1"/>
+  </actuator>
+</mujoco>
