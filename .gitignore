@@ -9,6 +9,7 @@ __pycache__/
 
 # Models our scripts generate: we track the code that makes them, not the output
 models/generated/
+results/
 
 # MuJoCo viewer / editor leftovers
 MUJOCO_LOG.TXT

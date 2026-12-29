@@ -47,13 +47,19 @@ designs = {
     ],
 }
 
-out_dir = Path("models/generated")
-out_dir.mkdir(parents=True, exist_ok=True)
+def main():
+    out_dir = Path("models/generated")
+    out_dir.mkdir(parents=True, exist_ok=True)
 
-for name, fingers in designs.items():
-    xml = make_hand_xml(fingers)
-    path = out_dir / f"{name}.xml"
-    path.write_text(xml)
+    for name, fingers in designs.items():
+        xml = make_hand_xml(fingers)
+        path = out_dir / f"{name}.xml"
+        path.write_text(xml)
 
-    model = mujoco.MjModel.from_xml_string(xml)  # fails loudly if the XML is invalid
-    print(f"{name:14s} {len(fingers)} fingers, {model.nu:2d} motors  ->  {path}")
+        model = mujoco.MjModel.from_xml_string(xml)  # fails loudly if the XML is invalid
+        print(f"{name:14s} {len(fingers)} fingers, {model.nu:2d} motors  ->  {path}")
+
+
+# Runs only when this file is run directly, so other scripts can import `designs`.
+if __name__ == "__main__":
+    main()
