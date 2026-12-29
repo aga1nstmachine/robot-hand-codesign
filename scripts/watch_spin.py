@@ -24,6 +24,8 @@ def load_design(name_or_path):
     if name_or_path in hand_made_designs:
         return hand_made_designs[name_or_path]
     saved = json.loads(open(name_or_path).read())
+    if "tokens" in saved:  # a finished design (saved by search_designs)
+        return to_finger_specs(saved["tokens"])
     return to_finger_specs(derive(saved["choices"]))  # choices rebuild the exact hand
 
 

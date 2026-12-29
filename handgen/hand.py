@@ -54,5 +54,10 @@ def make_hand_xml(fingers, with_cube=True):
         sensors = ET.SubElement(root, "sensor")
         ET.SubElement(sensors, "framepos", name="cube_pos", objtype="body", objname="cube")
         ET.SubElement(sensors, "frameangvel", name="cube_angvel", objtype="body", objname="cube")
+        # The cube's own x, y, z axes as world-direction vectors. If any of them points
+        # (almost) straight up, the cube is lying flat on a face.
+        for axis in "xyz":
+            ET.SubElement(sensors, f"frame{axis}axis", name=f"cube_{axis}axis",
+                          objtype="body", objname="cube")
 
     return to_text(root)

@@ -21,6 +21,7 @@ from handgen.hand import PALM_HALF, PALM_HEIGHT, make_hand_xml
 EPISODE_SECONDS = 3.0
 PALM_TOP = PALM_HEIGHT + PALM_HALF[2]  # cube center below this = fell off
 LIFT_LIMIT = 0.03                      # cube center this far above the palm = thrown
+MAX_TILT_DEG = 20                      # spin only counts while the cube is this flat
 
 
 def on_palm(pos):
@@ -29,6 +30,22 @@ def on_palm(pos):
     x, y, z = pos[..., 0], pos[..., 1], pos[..., 2]
     inside = np.maximum(np.abs(x), np.abs(y)) < PALM_HALF[0]
     return inside & (z > PALM_TOP) & (z < PALM_TOP + LIFT_LIMIT)
+
+
+def tilt_deg(up):
+    """How far the cube is tipped from lying flat, in degrees.
+
+    up: the vertical (z) parts of the cube's x, y, z axes, shape (..., 3).
+    A flat cube has one axis pointing straight up (|z part| = 1) -> tilt 0.
+    """
+    most_vertical = np.clip(np.abs(up).max(axis=-1), 0, 1)
+    return np.degrees(np.arccos(most_vertical))
+
+
+def cube_up_parts(sensordata, model):
+    """Pick the z parts of the cube's three axis sensors out of a sensor reading array."""
+    idx = [model.sensor(f"cube_{a}axis").adr[0] + 2 for a in "xyz"]
+    return sensordata[..., idx]
 
 
 class WaveController:
@@ -95,11 +112,15 @@ class SpinTask:
 
         # The sensors give the cube's position and spin speed in world coordinates.
         # (Session 5 computed the spin by hand with a rotation matrix - same result.)
-        if on_palm(self.data.sensor("cube_pos").data):
+        if not on_palm(self.data.sensor("cube_pos").data):
+            self.dropped = True
+            return
+
+        # Spin only counts while the cube lies (nearly) flat - no credit for
+        # spinning while balanced on an edge. Tipping is not a drop; it can recover.
+        if tilt_deg(cube_up_parts(self.data.sensordata, self.model)) < MAX_TILT_DEG:
             spin_speed = self.data.sensor("cube_angvel").data[2]  # around vertical (z)
             self.turned += spin_speed * self.model.opt.timestep   # radians
-        else:
-            self.dropped = True
 
     def result(self):
         return SpinResult(turns=self.turned / (2 * math.pi), dropped=self.dropped)

@@ -20,11 +20,12 @@ import mujoco
 import numpy as np
 from mujoco import rollout
 
-from handgen.evaluate import on_palm
+from handgen.evaluate import MAX_TILT_DEG, cube_up_parts, on_palm, tilt_deg
 
 # How much each part of an imagined future counts:
 OFF_CENTER_PENALTY = 10.0  # per meter of average distance from the palm center
 DROP_PENALTY = 10.0        # losing the cube is far worse than any spin gained
+TILT_PENALTY = 0.01        # per degree of average tilt: prefer keeping the cube flat
 
 
 class PredictiveSampler:
@@ -84,10 +85,13 @@ class PredictiveSampler:
         """sensors: (samples, steps, readings) -> one score per sample."""
         pos = sensors[:, :, self.pos_idx]
         spin = sensors[:, :, self.spin_idx]
+        tilt = tilt_deg(cube_up_parts(sensors, self.model))  # (samples, steps)
         # still_on[s, t] = cube has stayed on the palm up to step t (once off, always off)
         still_on = np.cumprod(on_palm(pos), axis=1)
+        counts = still_on * (tilt < MAX_TILT_DEG)  # same rule as the real task
 
-        spin_gained = (spin * still_on).sum(axis=1) * self.model.opt.timestep
+        spin_gained = (spin * counts).sum(axis=1) * self.model.opt.timestep
         off_center = np.hypot(pos[:, :, 0], pos[:, :, 1]).mean(axis=1)
         dropped = 1 - still_on[:, -1]
-        return spin_gained - OFF_CENTER_PENALTY * off_center - DROP_PENALTY * dropped
+        return (spin_gained - OFF_CENTER_PENALTY * off_center - DROP_PENALTY * dropped
+                - TILT_PENALTY * tilt.mean(axis=1))
