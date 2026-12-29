@@ -37,7 +37,9 @@ still rising at the end. `std` (exploration noise) fell from 1.0 to 0.37.
 | compute per episode | **0.08 s, 1 core** | 0.58 s, 8 threads (~50× more CPU work) |
 
 **Honest summary:** after 22 minutes of training, RL is *worse on average* than MPC, but it is
-consistent (never 0), ~50× cheaper to run, and was still improving when training stopped.
+more consistent, ~50× cheaper to run, and was still improving when training stopped.
+(Correction, session 11: "never 0" held only on these 10 starts. Watching ~90 more random
+starts in the viewer, RL scored between 0.07 and 0.64, and 0.000 once.)
 MPC is stronger but expensive and occasionally fails completely.
 
 ## Why RL might still win with more work (next steps)

@@ -2,17 +2,17 @@
 
 The palm faces UP, like holding something on your open hand.
 Fingers stand on the palm's top face and curl inward over it.
-Optionally a small cube rests on the palm, ready to be manipulated.
+An object sits on the palm: a free cube (spin task) or a nut on a bolt (screw task).
 """
 
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 
 from handgen.mjcf import add_finger, new_scene, to_text
+from handgen.objects import CUBE_HALF, add_cube, add_nut  # noqa: F401 (CUBE_HALF re-exported)
 
 PALM_HALF = (0.05, 0.05, 0.01)  # palm is 10 x 10 x 2 cm (MuJoCo uses half sizes)
 PALM_HEIGHT = 0.06              # height of the palm's center above the floor
-CUBE_HALF = 0.015               # the test cube is 3 cm on each side
 
 
 @dataclass
@@ -24,8 +24,11 @@ class FingerSpec:
     lengths: list   # segment lengths from base to tip, meters
 
 
-def make_hand_xml(fingers, with_cube=True):
-    """Return MJCF text for a palm carrying the given list of FingerSpec."""
+def make_hand_xml(fingers, obj="cube"):
+    """Return MJCF text for a palm carrying the given list of FingerSpec.
+
+    obj: "cube" (spin task), "nut" (screw task) or None (just the hand).
+    """
     root, world, actuators = new_scene(f"hand_{len(fingers)}_fingers")
 
     # --- Palm: no joint, so it's fixed in place. A pedestal holds it up (just for looks). ---
@@ -42,22 +45,12 @@ def make_hand_xml(fingers, with_cube=True):
         add_finger(palm, actuators, f"f{i}", f.lengths, ranges,
                    pos=(f.x, f.y, hz), yaw=f.yaw)
 
-    # --- A free cube on the palm: the object our hands will later spin and flip. ---
-    if with_cube:
-        cube_z = PALM_HEIGHT + hz + CUBE_HALF + 0.005  # just above the palm; it drops on
-        cube = ET.SubElement(world, "body", name="cube", pos=f"0 0 {cube_z}")
-        ET.SubElement(cube, "freejoint")  # 6 degrees of freedom: moves and rotates freely
-        c = CUBE_HALF
-        ET.SubElement(cube, "geom", type="box", size=f"{c} {c} {c}", rgba="0.2 0.4 0.9 1")
-
-        # Sensors: MuJoCo measures these for us every step, in WORLD coordinates.
-        sensors = ET.SubElement(root, "sensor")
-        ET.SubElement(sensors, "framepos", name="cube_pos", objtype="body", objname="cube")
-        ET.SubElement(sensors, "frameangvel", name="cube_angvel", objtype="body", objname="cube")
-        # The cube's own x, y, z axes as world-direction vectors. If any of them points
-        # (almost) straight up, the cube is lying flat on a face.
-        for axis in "xyz":
-            ET.SubElement(sensors, f"frame{axis}axis", name=f"cube_{axis}axis",
-                          objtype="body", objname="cube")
+    # --- The object to manipulate (see objects.py) ---
+    if obj == "cube":
+        add_cube(root, world, palm_top=PALM_HEIGHT + hz)
+    elif obj == "nut":
+        add_nut(root, world, palm, palm_top_local=hz, palm_top_world=PALM_HEIGHT + hz)
+    elif obj is not None:
+        raise ValueError(f"unknown object: {obj}")
 
     return to_text(root)
