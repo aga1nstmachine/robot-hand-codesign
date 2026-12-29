@@ -7,6 +7,10 @@ import xml.etree.ElementTree as ET
 
 RADIUS = 0.008  # every finger segment is a capsule with an 8 mm radius
 
+# Strongest twist any finger motor can make (N·m), roughly a hobby micro servo.
+# The controller can ask for more; MuJoCo clamps the motor's torque to this range.
+MOTOR_TORQUE_LIMIT = 0.1
+
 
 def new_scene(model_name):
     """Create the parts every model shares: settings, defaults, light, floor.
@@ -62,8 +66,10 @@ def add_finger(parent, actuators, name, segment_lengths, joint_ranges=None,
 
         ET.SubElement(body, "joint", name=f"{name}_joint{i}", range=f"{lo} {hi}")
         ET.SubElement(body, "geom", fromto=f"0 0 0  0 0 {length}")
+        limit = MOTOR_TORQUE_LIMIT
         ET.SubElement(actuators, "position", name=f"{name}_motor{i}",
-                      joint=f"{name}_joint{i}", kp="0.3", inheritrange="1")
+                      joint=f"{name}_joint{i}", kp="0.3", inheritrange="1",
+                      forcelimited="true", forcerange=f"{-limit} {limit}")
 
         # Walk down the chain: next segment goes inside this one, at its far end.
         parent = body
