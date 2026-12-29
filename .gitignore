@@ -7,6 +7,9 @@
 __pycache__/
 *.pyc
 
+# Models our scripts generate: we track the code that makes them, not the output
+models/generated/
+
 # MuJoCo viewer / editor leftovers
 MUJOCO_LOG.TXT
 .vscode/
