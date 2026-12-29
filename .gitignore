@@ -14,3 +14,11 @@ results/
 # MuJoCo viewer / editor leftovers
 MUJOCO_LOG.TXT
 .vscode/
+
+# Rendered pictures/videos and reports (re-made by scripts/render_snapshots.py)
+media/
+reports/
+screenshot.png
+MJMODEL.TXT
+mjmodel.xml
+.claude/

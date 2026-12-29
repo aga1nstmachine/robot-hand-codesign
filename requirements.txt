@@ -7,3 +7,7 @@ stable-baselines3==2.9.2
 # PyTorch CPU build (small; fast enough for small RL networks). Install it FIRST with:
 #   .venv/bin/pip install torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu
 torch==2.16.0
+# Only for scripts/render_snapshots.py (pictures and videos):
+pillow==13.0.0
+imageio==2.39.0
+imageio-ffmpeg==0.8.2
