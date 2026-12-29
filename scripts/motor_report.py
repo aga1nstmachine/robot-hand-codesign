@@ -9,7 +9,7 @@ import argparse
 
 import numpy as np
 
-from handgen.evaluate import EPISODE_SECONDS, SpinTask, WaveController
+from handgen.evaluate import EPISODE_SECONDS, SpinTask, WaveController, cube_overlap_mm
 from handgen.hand import CUBE_HALF, PALM_HALF, PALM_HEIGHT
 from handgen.mpc import PredictiveSampler
 from scripts.watch_spin import load_design
@@ -30,10 +30,12 @@ def main():
 
     torques = []   # one row per step: torque of every motor (N·m)
     heights = []   # cube center height per step
+    overlaps = []  # deepest cube overlap per step (mm)
     while d.time < EPISODE_SECONDS and not task.dropped:
         task.step()
         torques.append(d.actuator_force.copy())  # .copy(): MuJoCo reuses the same array
         heights.append(d.sensor("cube_pos").data[2])
+        overlaps.append(cube_overlap_mm(m, d))
 
     torques = np.abs(np.array(torques))  # we care about size, not direction
     print(f"Design {args.design}, controller {controller.__name__}, "
@@ -46,6 +48,8 @@ def main():
     print(f"\nlargest torque of any motor: {torques.max():.3f} N·m")
     print(f"cube pressed into palm by up to {max(sink_mm, 0):.1f} mm "
           f"(0 = never pushed below its resting height)")
+    print(f"deepest overlap of the cube with anything: {max(overlaps):.2f} mm "
+          f"(average while touching {np.mean([o for o in overlaps if o > 0] or [0]):.2f} mm)")
 
 
 if __name__ == "__main__":

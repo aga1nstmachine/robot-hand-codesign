@@ -23,9 +23,11 @@ from mujoco import rollout
 from handgen.evaluate import MAX_TILT_DEG, cube_up_parts, on_palm, tilt_deg
 
 # How much each part of an imagined future counts:
-OFF_CENTER_PENALTY = 10.0  # per meter of average distance from the palm center
+# (Session 9: off-center and tilt penalties lowered to 0.3x. With firm contacts, spin is
+#  harder to get, and the old penalties made the planner avoid touching the cube at all.)
+OFF_CENTER_PENALTY = 3.0   # per meter of average distance from the palm center
 DROP_PENALTY = 10.0        # losing the cube is far worse than any spin gained
-TILT_PENALTY = 0.01        # per degree of average tilt: prefer keeping the cube flat
+TILT_PENALTY = 0.003       # per degree of average tilt: prefer keeping the cube flat
 
 
 class PredictiveSampler:

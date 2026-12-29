@@ -11,6 +11,13 @@ RADIUS = 0.008  # every finger segment is a capsule with an 8 mm radius
 # The controller can ask for more; MuJoCo clamps the motor's torque to this range.
 MOTOR_TORQUE_LIMIT = 0.1
 
+# Contact softness, used by every shape (see session 9 notes).
+# solref = (timeconst, dampratio): smaller timeconst = firmer contacts.
+#   Keep timeconst >= 2 x timestep (2 x 0.002 s) or the simulation can become unstable.
+# solimp = how strongly a contact resists, depending on how deep the overlap is.
+CONTACT_SOLREF = (0.005, 1.0)                # firmer than MuJoCo's default (0.02, 1.0)
+CONTACT_SOLIMP = (0.9, 0.95, 0.001, 0.5, 2)  # MuJoCo's default
+
 
 def new_scene(model_name):
     """Create the parts every model shares: settings, defaults, light, floor.
@@ -26,7 +33,9 @@ def new_scene(model_name):
 
     default = ET.SubElement(root, "default")
     ET.SubElement(default, "joint", type="hinge", axis="0 1 0", damping="0.05")
-    ET.SubElement(default, "geom", type="capsule", size=str(RADIUS), rgba="0.85 0.6 0.4 1")
+    ET.SubElement(default, "geom", type="capsule", size=str(RADIUS), rgba="0.85 0.6 0.4 1",
+                  solref=" ".join(map(str, CONTACT_SOLREF)),
+                  solimp=" ".join(map(str, CONTACT_SOLIMP)))
 
     world = ET.SubElement(root, "worldbody")
     ET.SubElement(world, "light", pos="0 0 1", dir="0 0 -1")

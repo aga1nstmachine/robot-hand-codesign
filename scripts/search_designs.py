@@ -9,7 +9,7 @@ import random
 import time
 from pathlib import Path
 
-from handgen.evaluate import evaluate_spin
+from handgen.evaluate import average_score
 from handgen.grammar import to_finger_specs
 from handgen.mpc import PredictiveSampler
 from handgen.search import Scorer, evolve, random_search
@@ -18,8 +18,11 @@ BUDGET = 100       # MPC evaluations per run
 SEEDS = [0, 1, 2]  # one run is luck; several runs show a pattern
 
 
+REPEATS = 3        # MPC runs per design, averaged (one run is too noisy - session 9)
+
+
 def mpc_score(fingers):
-    return evaluate_spin(fingers, PredictiveSampler).score
+    return average_score(fingers, PredictiveSampler, repeats=REPEATS)
 
 
 def describe(tokens):
@@ -28,7 +31,8 @@ def describe(tokens):
 
 
 def main():
-    print(f"Budget: {BUDGET} MPC evaluations per run, seeds {SEEDS}\n")
+    print(f"Budget: {BUDGET} designs per run (each averaged over {REPEATS} MPC runs), "
+          f"seeds {SEEDS}\n")
     champion = (-1.0, None)
     finals = {"random": [], "evolution": []}
 

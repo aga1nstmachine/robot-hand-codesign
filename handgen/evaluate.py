@@ -42,6 +42,22 @@ def tilt_deg(up):
     return np.degrees(np.arccos(most_vertical))
 
 
+def cube_overlap_mm(model, data):
+    """Deepest overlap (mm) between the cube and anything it touches right now.
+
+    MuJoCo lists every active contact in data.contact; `dist` is negative when
+    the two shapes overlap. 0 means nothing is overlapping the cube.
+    """
+    n = data.ncon
+    if n == 0:
+        return 0.0
+    bodies = model.geom_bodyid[data.contact.geom[:n]]      # (n, 2): body of each geom
+    touches_cube = (bodies == model.body("cube").id).any(axis=1)
+    if not touches_cube.any():
+        return 0.0
+    return max(0.0, -data.contact.dist[:n][touches_cube].min() * 1000)
+
+
 def cube_up_parts(sensordata, model):
     """Pick the z parts of the cube's three axis sensors out of a sensor reading array."""
     idx = [model.sensor(f"cube_{a}axis").adr[0] + 2 for a in "xyz"]
@@ -132,3 +148,15 @@ def evaluate_spin(fingers, controller_class=WaveController, **controller_setting
     while task.data.time < EPISODE_SECONDS and not task.dropped:
         task.step()
     return task.result()
+
+
+def average_score(fingers, controller_class, repeats=3, **controller_settings):
+    """Average score over several runs with different controller seeds.
+
+    A sampling planner (MPC) is partly luck: the same hand can score 0.55 on one
+    seed and 0.0 on another. Averaging makes design comparisons much fairer.
+    (Only use with controllers that take a `seed`, like PredictiveSampler.)
+    """
+    scores = [evaluate_spin(fingers, controller_class, seed=s, **controller_settings).score
+              for s in range(repeats)]
+    return sum(scores) / len(scores)
