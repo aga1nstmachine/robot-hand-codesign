@@ -50,4 +50,9 @@ def make_hand_xml(fingers, with_cube=True):
         c = CUBE_HALF
         ET.SubElement(cube, "geom", type="box", size=f"{c} {c} {c}", rgba="0.2 0.4 0.9 1")
 
+        # Sensors: MuJoCo measures these for us every step, in WORLD coordinates.
+        sensors = ET.SubElement(root, "sensor")
+        ET.SubElement(sensors, "framepos", name="cube_pos", objtype="body", objname="cube")
+        ET.SubElement(sensors, "frameangvel", name="cube_angvel", objtype="body", objname="cube")
+
     return to_text(root)

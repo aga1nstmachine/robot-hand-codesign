@@ -1,10 +1,13 @@
 """Score a hand design on a task: SPIN the cube on the palm (around the vertical axis).
 
 The four pieces of an evaluation:
-  task       - what the hand should do (spin the cube)
-  controller - how the motors move (WaveController, works for any hand)
-  episode    - how long we test (EPISODE_SECONDS)
-  score      - one number for "how well" (turns of the cube; 0 if it falls off)
+  task       - what the hand should do (spin the cube, keep it on the palm)
+  controller - how the motors move (WaveController here, PredictiveSampler in mpc.py)
+  episode    - how long we test (EPISODE_SECONDS, or until the cube leaves the palm)
+  score      - one number for "how well" (turns of the cube; 0 if it leaves the palm)
+
+A controller is any object made as Controller(model, fingers, **settings)
+that, when called with the current MjData, returns the motor targets.
 """
 
 import math
@@ -16,7 +19,16 @@ import numpy as np
 from handgen.hand import PALM_HALF, PALM_HEIGHT, make_hand_xml
 
 EPISODE_SECONDS = 3.0
-PALM_TOP = PALM_HEIGHT + PALM_HALF[2]  # if the cube's center drops below this, it fell off
+PALM_TOP = PALM_HEIGHT + PALM_HALF[2]  # cube center below this = fell off
+LIFT_LIMIT = 0.03                      # cube center this far above the palm = thrown
+
+
+def on_palm(pos):
+    """True where the cube is still on the palm. Works for one position (x, y, z)
+    or for a whole array of them (..., 3) - numpy handles both the same way."""
+    x, y, z = pos[..., 0], pos[..., 1], pos[..., 2]
+    inside = np.maximum(np.abs(x), np.abs(y)) < PALM_HALF[0]
+    return inside & (z > PALM_TOP) & (z < PALM_TOP + LIFT_LIMIT)
 
 
 class WaveController:
@@ -41,8 +53,9 @@ class WaveController:
 
         self.low, self.high = model.actuator_ctrlrange.T  # allowed targets per motor
 
-    def __call__(self, t):
-        """Target angle for every motor at time t (one numpy array, all motors at once)."""
+    def __call__(self, data):
+        """Target angle for every motor right now (one numpy array, all motors at once)."""
+        t = data.time
         target_deg = self.center + self.amp * np.sin(2 * np.pi * self.freq * t - self.phase)
         return np.clip(np.radians(target_deg), self.low, self.high)
 
@@ -50,55 +63,51 @@ class WaveController:
 @dataclass
 class SpinResult:
     turns: float    # signed turns around vertical (+ = counterclockwise seen from above)
-    dropped: bool   # did the cube fall off the palm?
+    dropped: bool   # did the cube leave the palm?
 
     @property
     def score(self):
-        """Higher is better. Either direction counts; dropping the cube scores 0."""
+        """Higher is better. Either direction counts; losing the cube scores 0."""
         return 0.0 if self.dropped else abs(self.turns)
 
 
 class SpinTask:
     """One hand + cube + controller, simulated one step at a time."""
 
-    def __init__(self, fingers, **controller_settings):
+    def __init__(self, fingers, controller_class=WaveController, **controller_settings):
         self.model = mujoco.MjModel.from_xml_string(make_hand_xml(fingers))
         self.data = mujoco.MjData(self.model)
-        self.controller = WaveController(self.model, fingers, **controller_settings)
-
-        cube = self.model.body("cube")
-        self.cube_id = cube.id
-        joint = cube.jntadr[0]                       # the cube's freejoint
-        self.cube_qpos = self.model.jnt_qposadr[joint]  # where its position lives in qpos
-        self.cube_dof = self.model.jnt_dofadr[joint]    # where its velocity lives in qvel
-        self.turned = 0.0
+        self.fingers = fingers
+        self.controller_class = controller_class
+        self.controller_settings = controller_settings
+        self.reset()
 
     def reset(self):
         mujoco.mj_resetData(self.model, self.data)
+        self.controller = self.controller_class(self.model, self.fingers,
+                                                **self.controller_settings)
         self.turned = 0.0
+        self.dropped = False
 
     def step(self):
-        self.data.ctrl[:] = self.controller(self.data.time)
+        self.data.ctrl[:] = self.controller(self.data)
         mujoco.mj_step(self.model, self.data)
 
-        # Add up the spin: (spin speed around vertical) x (time step) = a small turn.
-        # The freejoint's angular velocity is in the CUBE's own frame, so rotate it
-        # into the world frame with the cube's rotation matrix, then take the z part.
-        omega_local = self.data.qvel[self.cube_dof + 3: self.cube_dof + 6]
-        rotation = self.data.xmat[self.cube_id].reshape(3, 3)
-        omega_world = rotation @ omega_local
-        self.turned += omega_world[2] * self.model.opt.timestep  # radians
+        # The sensors give the cube's position and spin speed in world coordinates.
+        # (Session 5 computed the spin by hand with a rotation matrix - same result.)
+        if on_palm(self.data.sensor("cube_pos").data):
+            spin_speed = self.data.sensor("cube_angvel").data[2]  # around vertical (z)
+            self.turned += spin_speed * self.model.opt.timestep   # radians
+        else:
+            self.dropped = True
 
     def result(self):
-        x, y, z = self.data.qpos[self.cube_qpos: self.cube_qpos + 3]
-        off_palm = max(abs(x), abs(y)) > PALM_HALF[0]
-        dropped = bool(z < PALM_TOP or off_palm)
-        return SpinResult(turns=self.turned / (2 * math.pi), dropped=dropped)
+        return SpinResult(turns=self.turned / (2 * math.pi), dropped=self.dropped)
 
 
-def evaluate_spin(fingers, **controller_settings):
-    """Run one full episode as fast as possible and return its SpinResult."""
-    task = SpinTask(fingers, **controller_settings)
-    while task.data.time < EPISODE_SECONDS:
+def evaluate_spin(fingers, controller_class=WaveController, **controller_settings):
+    """Run one full episode as fast as possible (stop early if the cube leaves the palm)."""
+    task = SpinTask(fingers, controller_class, **controller_settings)
+    while task.data.time < EPISODE_SECONDS and not task.dropped:
         task.step()
     return task.result()

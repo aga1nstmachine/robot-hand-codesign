@@ -1,0 +1,93 @@
+"""Predictive sampling: a controller that plans by imagining possible futures (MPC).
+
+MPC = Model Predictive Control. Because we HAVE a model of the world (the MuJoCo
+simulation), the controller can try things out "in its head" before acting:
+
+  every 0.05 s:
+    1. take the current plan (motor targets for the next 0.25 s)
+    2. make many noisy copies of it
+    3. simulate every copy from the CURRENT state, 0.25 s into the future
+    4. score each imagined future (did the cube spin? did it stay on the palm?)
+    5. keep the best copy, do only its first 0.05 s, then repeat from step 1
+
+It needs no training and works for any hand the grammar makes, which is why
+RoboGrammar evaluates its designs with MPC.
+"""
+
+import os
+
+import mujoco
+import numpy as np
+from mujoco import rollout
+
+from handgen.evaluate import on_palm
+
+# How much each part of an imagined future counts:
+OFF_CENTER_PENALTY = 10.0  # per meter of average distance from the palm center
+DROP_PENALTY = 10.0        # losing the cube is far worse than any spin gained
+
+
+class PredictiveSampler:
+    """Same interface as WaveController: make it with (model, fingers), call it with data."""
+
+    def __init__(self, model, fingers=None, num_samples=24, knots=5, knot_seconds=0.05,
+                 noise=0.4, seed=0):
+        self.model = model
+        self.num_samples = num_samples
+        self.noise = noise  # how different the copies are from the plan (radians)
+        self.rng = np.random.default_rng(seed)
+        self.low, self.high = model.actuator_ctrlrange.T
+
+        # The plan is a short list of "knots": one target per motor for each 0.05 s slice.
+        self.steps_per_knot = round(knot_seconds / model.opt.timestep)
+        start = np.clip(np.radians(30), self.low, self.high)  # begin half-closed
+        self.plan = np.tile(start, (knots, 1))                # shape: (knots, motors)
+
+        # Scratch space for the imagined futures, one MjData per CPU thread.
+        threads = min(8, os.cpu_count() or 1)
+        self.thread_data = [mujoco.MjData(model) for _ in range(threads)]
+        self.state_spec = mujoco.mjtState.mjSTATE_FULLPHYSICS
+        self.state = np.empty(mujoco.mj_stateSize(model, self.state_spec))
+
+        self.pos_idx = slice(model.sensor("cube_pos").adr[0], model.sensor("cube_pos").adr[0] + 3)
+        self.spin_idx = model.sensor("cube_angvel").adr[0] + 2  # z part of the spin
+        self.steps_left = 0       # steps until the next re-plan
+        self.current = self.plan[0]
+
+    def __call__(self, data):
+        if self.steps_left == 0:
+            self.current = self.replan(data)
+            self.steps_left = self.steps_per_knot
+        self.steps_left -= 1
+        return self.current
+
+    def replan(self, data):
+        # 1-2. Noisy copies of the plan. Copy 0 is the plan itself, so we never get worse.
+        noise = self.rng.normal(0, self.noise, (self.num_samples, *self.plan.shape))
+        candidates = np.clip(self.plan + noise, self.low, self.high)
+        candidates[0] = self.plan
+
+        # 3. Imagine all futures at once. Each knot is held for steps_per_knot steps.
+        mujoco.mj_getState(self.model, data, self.state, self.state_spec)
+        controls = np.repeat(candidates, self.steps_per_knot, axis=1)  # (samples, steps, motors)
+        _, sensors = rollout.rollout(self.model, self.thread_data, self.state, controls,
+                                     persistent_pool=True)
+
+        # 4. Score each future (same rules as the real task, via on_palm).
+        best = candidates[np.argmax(self.imagined_scores(sensors))]
+
+        # 5. Shift the best plan forward one knot (repeat the last knot at the end).
+        self.plan = np.concatenate([best[1:], best[-1:]])
+        return best[0]
+
+    def imagined_scores(self, sensors):
+        """sensors: (samples, steps, readings) -> one score per sample."""
+        pos = sensors[:, :, self.pos_idx]
+        spin = sensors[:, :, self.spin_idx]
+        # still_on[s, t] = cube has stayed on the palm up to step t (once off, always off)
+        still_on = np.cumprod(on_palm(pos), axis=1)
+
+        spin_gained = (spin * still_on).sum(axis=1) * self.model.opt.timestep
+        off_center = np.hypot(pos[:, :, 0], pos[:, :, 1]).mean(axis=1)
+        dropped = 1 - still_on[:, -1]
+        return spin_gained - OFF_CENTER_PENALTY * off_center - DROP_PENALTY * dropped
